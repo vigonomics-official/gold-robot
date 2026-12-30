@@ -1,13 +1,13 @@
 {
-  "gold": 106653,
-  "crude": 85.18,
+  "gold": 106851,
+  "crude": 85.33,
   "ref": {
     "gold": 106715,
     "crude": 85.25,
     "fed": null,
     "cpi": null
   },
-  "checked": "30 Dec 19:32 IST",
+  "checked": "30 Dec 19:48 IST",
   "ok": {
     "gold": true,
     "crude": true,
@@ -17,5 +17,14 @@
   },
   "war": "Pentagon Report Says China Practiced Blocking U . S . Forces Near Taiwan",
   "fed": 4.25,
-  "cpi": 3.7
+  "cpi": 3.7,
+  "gold_updated": "2026-12-30T19:48:56+05:30",
+  "history": [
+    {
+      "time": "2026-12-30T19:48:56+05:30",
+      "gold": 106851
+    }
+  ],
+  "mcx_factor": 1.1561,
+  "mcx_estimate": 123530
 }
