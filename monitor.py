@@ -87,19 +87,52 @@ def reasons(new, old):
     return out or ["No big change in crude, Fed rate or inflation. Cause not clear from these."]
 
 
-def decide(state, new, now, factor):
-    """Return the alerts to send and update the state."""
-    alerts = []
-    for key in ("fed", "cpi"):
-        if new[key] is not None and state.get(key) is not None and new[key] != state[key]:
-            word = "increased" if new[key] > state[key] else "decreased"
-            name = "Fed rate" if key == "fed" else "US inflation"
-            alerts.append(f"{name} {word}: {state[key]}% to {new[key]}%")
-    state.update({k: v for k, v in new.items() if v is not None})
 
-    gold = new["gold"]
+def decide(state, new, now, factor):
+    """Send alerts only for significant gold price movements."""
+    alerts = []
+
+    gold = new.get("gold")
+
     if gold is None:
         return alerts
+
+    ref = state.get("ref") or {}
+    ref_gold = ref.get("gold")
+
+    # Establish the first reference price.
+    if ref_gold is None:
+        state["ref"] = {"gold": gold}
+        return alerts
+
+    # Calculate percentage movement.
+    change = (gold / ref_gold - 1) * 100
+
+    # Alert only when gold moves 0.5% or more.
+    if abs(change) >= DROP_STEP:
+        direction = "UP" if change > 0 else "DOWN"
+
+        message = (
+            f"GOLD PRICE ALERT: {direction}\n"
+            f"Movement: {abs(change):.2f}%\n"
+            f"International gold: Rs {gold:,.0f} per 10g"
+        )
+
+        if factor:
+            mcx_price = round(gold * factor)
+            message += (
+                f"\nEstimated MCX price: Rs {mcx_price:,} per 10g"
+            )
+
+        message += "\nGold Robot - Vigonomics"
+
+        alerts.append(message)
+
+        # Reset reference after sending an alert.
+        state["ref"] = {"gold": gold}
+
+    return alerts
+
     ref = state.get("ref")
     change = (gold / ref["gold"] - 1) * 100 if ref else 0
     price = f"about Rs {round(gold * factor):,}" if factor else "international price"
