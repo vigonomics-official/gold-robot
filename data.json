@@ -1,18 +1,19 @@
 {
- "gold": 106282,
- "crude": 85.08,
+ "gold": 106231,
+ "crude": 85.24,
  "ref": {
   "gold": 106715,
   "crude": 85.25,
   "fed": null,
   "cpi": null
  },
- "checked": "30 Dec 18:10 IST",
+ "checked": "30 Dec 18:49 IST",
  "ok": {
   "gold": true,
   "crude": true,
   "fed": false,
   "cpi": false,
-  "war": false
- }
+  "war": true
+ },
+ "war": "Pentagon Report Says China Practiced Blocking U . S . Forces Near Taiwan"
 }
