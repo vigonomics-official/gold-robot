@@ -25,6 +25,26 @@ li{padding:7px 0;border-bottom:1px solid var(--border);font-size:.85rem}
 li:last-child{border:0}
 a{color:var(--text)}
 #banner{display:none;position:sticky;top:0;background:var(--red);color:#fff;border-radius:12px;padding:12px;font-weight:700;z-index:2}
+.chart-wrap{
+  width:100%;
+  margin-top:12px;
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:10px;
+  padding:8px;
+}
+#goldChart{
+  display:block;
+  width:100%;
+  height:180px;
+}
+.chart-label{
+  display:flex;
+  justify-content:space-between;
+  color:var(--muted);
+  font-size:.72rem;
+  margin-top:5px;
+}
 </style>
 </head>
 <body>
@@ -47,7 +67,22 @@ a{color:var(--text)}
   <div class="row"><input id="mcx" type="number" inputmode="numeric" placeholder="MCX price per 10g" aria-label="MCX price"><button id="calBtn">Match</button></div>
   <p class="sub" id="calInfo">Not matched: the number above excludes import duty and MCX premium.</p>
 </section>
+<section class="card">
+  <h2>Gold Price History</h2>
+  <p class="sub">Live movement – last 30 minutes</p>
 
+  <div class="chart-wrap">
+    <canvas id="goldChart"></canvas>
+    <div class="chart-label">
+      <span id="chartStart">Waiting</span>
+      <span>Now</span>
+    </div>
+  </div>
+
+  <p class="sub center" id="chartInfo">
+    Collecting price data...
+  </p>
+</section>
 <section class="card">
   <h2>Price alerts</h2>
   <div class="row"><input id="above" type="number" inputmode="numeric" placeholder="Alert if above" aria-label="Alert above"><input id="below" type="number" inputmode="numeric" placeholder="Alert if below" aria-label="Alert below"></div>
@@ -182,6 +217,71 @@ async function loadGold() {
 }
 
 function showPrice() {
+// rings once when a condition becomes true
+function drawGoldChart() {
+  const canvas = $('goldChart');
+  if (!canvas || !history.length) return;
+
+  const ctx = canvas.getContext('2d');
+  const width = canvas.clientWidth;
+  const height = 180;
+  const dpr = window.devicePixelRatio || 1;
+
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const factor = cal ? cal.factor : 1;
+  const values = history.map(p => p.v * factor);
+
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const range = max - min || 1;
+
+  const pad = 12;
+  const plotW = width - pad * 2;
+  const plotH = height - pad * 2;
+
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1;
+
+  for (let i = 0; i < 4; i++) {
+    const y = pad + i * plotH / 3;
+    ctx.beginPath();
+    ctx.moveTo(pad, y);
+    ctx.lineTo(width - pad, y);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+
+  values.forEach((v, i) => {
+    const x = pad + (values.length === 1
+      ? plotW / 2
+      : i / (values.length - 1) * plotW);
+
+    const y = pad + plotH - ((v - min) / range) * plotH;
+
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+
+  ctx.stroke();
+
+  $('chartStart').textContent =
+    new Date(history[0].t).toLocaleTimeString('en-IN');
+
+  $('chartInfo').textContent =
+    'Latest: ₹' + Math.round(values[values.length - 1])
+      .toLocaleString('en-IN') +
+    ' | ' + history.length + ' readings';
+}
   if (!raw) return;
   const v = raw * (cal ? cal.factor : 1);
   $('price').textContent = rupees(v);
@@ -269,6 +369,7 @@ setInterval(() => {
   if (lastOk && Date.now() - lastOk > 5 * 60000) {
     $('updated').textContent = 'STALE: no new price for ' + Math.round((Date.now() - lastOk) / 60000) + ' min';
     $('updated').className = 'sub center down';
+drawGoldChart();
     check('stale', true, 'Price feed stopped. Check your broker app.');
   } else fired.stale = false;
 }, 30000);
