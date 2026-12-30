@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold Night Monitor</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--muted:#94a3b8;--accent:#f59e0b;--green:#22c55e;--red:#ef4444;--border:#334155}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);padding:14px;line-height:1.45}
+main{max-width:440px;margin:0 auto}
+h1{font-size:1.3rem;color:var(--accent);text-align:center}
+h2{font-size:1rem;margin-bottom:10px}
+.sub{font-size:.78rem;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;margin-top:12px}
+.price{font-size:2.3rem;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.center{text-align:center}
+.row{display:flex;gap:8px;margin-top:8px}
+input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:11px;color:var(--text);font-size:1rem}
+button{background:var(--accent);color:#0f172a;border:0;border-radius:10px;padding:11px 14px;font-weight:600;font-size:.92rem}
+button.wide{width:100%;margin-top:8px}
+.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--accent)}
+ul{list-style:none}
+li{padding:7px 0;border-bottom:1px solid var(--border);font-size:.85rem}
+li:last-child{border:0}
+a{color:var(--text)}
+#banner{display:none;position:sticky;top:0;background:var(--red);color:#fff;border-radius:12px;padding:12px;font-weight:700;z-index:2}
+</style>
+</head>
+<body>
+<main>
+<div id="banner" role="alert"><div id="bannerText"></div><button class="wide" id="dismiss">OK, stop</button></div>
+<h1>Gold Night Monitor</h1>
+<p class="sub center">Keep this page open and the screen on</p>
+<div class="card">
+  <button class="wide" id="start">Turn on sound alerts</button>
+  <p class="sub" id="armed">Alerts are silent until you tap this.</p>
+</div>
+
+<section class="card">
+  <p class="sub center" id="priceLabel">Gold estimate, ₹ per 10g</p>
+  <p class="price" id="price">--</p>
+  <p class="center" id="move">Waiting for data</p>
+  <p class="sub center" id="updated"></p>
+  <h2 style="margin-top:14px">Match to MCX (do this first)</h2>
+  <p class="sub">Type the MCX price your broker shows now. Price alerts work only after this. Redo it every evening.</p>
+  <div class="row"><input id="mcx" type="number" inputmode="numeric" placeholder="MCX price per 10g" aria-label="MCX price"><button id="calBtn">Match</button></div>
+  <p class="sub" id="calInfo">Not matched: the number above excludes import duty and MCX premium.</p>
+</section>
+
+<section class="card">
+  <h2>Price alerts</h2>
+  <div class="row"><input id="above" type="number" inputmode="numeric" placeholder="Alert if above" aria-label="Alert above"><input id="below" type="number" inputmode="numeric" placeholder="Alert if below" aria-label="Alert below"></div>
+  <div class="row"><input id="pct" type="number" step="0.1" inputmode="decimal" placeholder="Alert if moves % in 30 min" aria-label="Percent move"></div>
+  <button class="wide" id="save">Save alerts</button>
+  <p class="sub" id="saved"></p>
+</section>
+
+<section class="card">
+  <h2>Will it go down?</h2>
+  <p><b class="down">Pressure is downward, confidence low.</b></p>
+  <p class="sub">View as of 30 Dec 2026, not a live signal: the US Fed is raising rates and the dollar is strong. A peace deal or a sharp new shock can reverse it. Nobody can promise tonight's direction.</p>
+</section>
+
+<section class="card">
+  <h2>Why gold moves</h2>
+  <ul>
+    <li><b class="down">Fed raises rates:</b> savings and bonds pay more, gold pays nothing, so gold tends to fall.</li>
+    <li><b class="up">Fed cuts rates:</b> gold tends to rise.</li>
+    <li><b>War:</b> fear can lift gold. But if it pushes oil and inflation up and the Fed hikes, gold can fall.</li>
+    <li><b>Crude up + inflation up + Fed cutting:</b> usually good for gold.</li>
+    <li><b>Rupee weakens:</b> gold in India gets costlier.</li>
+  </ul>
+  <p class="sub">These are tendencies, not rules.</p>
+</section>
+
+<section class="card">
+  <h2>US interest rate and inflation</h2>
+  <p>Fed rate (upper limit): <b id="fedNow"></b></p>
+  <p>US inflation (yearly CPI): <b id="cpiNow"></b></p>
+  <p class="sub">Next CPI: 13 Jan 2027, 7:00 PM IST<br>Next Fed decision: 28 Jan 2027, 12:30 AM IST</p>
+  <p>Crude oil (Brent): <b id="crude">--</b></p>
+  <p class="sub" id="robot">Updates automatically once the GitHub robot is set up.</p>
+</section>
+
+<section class="card">
+  <h2>War news</h2><ul id="war"><li class="sub">Loading</li></ul>
+</section>
+<section class="card">
+  <h2>Fed and inflation news</h2><ul id="econ"><li class="sub">Loading</li></ul>
+</section>
+
+<section class="card">
+  <h2>Data sources</h2>
+  <p class="sub" id="stGold">Gold: checking</p>
+  <p class="sub" id="stFx">USD/INR: checking</p>
+  <p class="sub" id="stNews">News: checking</p>
+  <p class="sub" style="margin-top:8px">Gold: xaus.com, gold-api.com. Rates: <a href="https://www.exchangerate-api.com">ExchangeRate-API</a> (daily). News: GDELT, may include old or wrong reports. Not financial advice.</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem('gnm_' + k)); return v ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('gnm_' + k, JSON.stringify(v)); } catch {} }
+};
+let audio, raw = null, lastOk = 0, fx = null, history = [], beeper = null;
+let cal = store.get('cal', null), limits = store.get('limits', {}), fired = {};
+
+function alertUser(msg) {
+  $('bannerText').textContent = msg;
+  $('banner').style.display = 'block';
+  clearInterval(beeper);
+  let n = 0;
+  const ring = () => {
+    if (++n > 15) return clearInterval(beeper);
+    if (audio) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.4;
+      o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.5);
+    }
+    navigator.vibrate?.([400, 200, 400]);
+  };
+  ring(); beeper = setInterval(ring, 2000);
+}
+$('dismiss').onclick = () => { clearInterval(beeper); $('banner').style.display = 'none'; };
+$('start').onclick = async () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  await audio.resume();
+  let awake = false;
+  try { await navigator.wakeLock.request('screen'); awake = true; } catch {}
+  $('armed').textContent = 'Sound on. ' + (awake ? 'Screen will stay awake.' : 'Set your screen timeout to never.');
+  alertUser('Test alert: can you hear this?');
+};
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && audio) navigator.wakeLock?.request('screen').catch(() => {});
+});
+
+async function getJSON(url) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: c.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+const stamp = () => new Date().toLocaleTimeString('en-IN');
+const rupees = n => '₹' + Math.round(n).toLocaleString('en-IN');
+
+async function loadFx() {
+  try {
+    const d = await getJSON('https://open.er-api.com/v6/latest/USD');
+    if (!(d.rates?.INR > 0)) throw new Error('no INR');
+    fx = d.rates.INR;
+    $('stFx').textContent = 'USD/INR: ' + fx.toFixed(2) + ' (OK)';
+  } catch { $('stFx').textContent = 'USD/INR: failed, will retry'; }
+}
+
+async function spotUsd() {
+  try {
+    const d = await getJSON('https://xaus.com/api/v1/spot');
+    if (d.spot_usd_oz > 0) return d.spot_usd_oz;
+  } catch {}
+  const d = await getJSON('https://api.gold-api.com/price/XAU');
+  if (!(d.price > 0)) throw new Error('no price');
+  return d.price;
+}
+
+async function loadGold() {
+  if (!fx) await loadFx();
+  try {
+    if (!fx) throw new Error('no fx');
+    const usd = await spotUsd();
+    raw = usd * fx / 31.1035 * 10;
+    lastOk = Date.now();
+    history.push({ t: lastOk, v: raw });
+    history = history.filter(p => lastOk - p.t <= 30 * 60000);
+    $('stGold').textContent = 'Gold: $' + usd.toFixed(1) + ' per ounce (OK)';
+    showPrice();
+  } catch { $('stGold').textContent = 'Gold: failed, will retry'; }
+}
+
+function showPrice() {
+  if (!raw) return;
+  const v = raw * (cal ? cal.factor : 1);
+  $('price').textContent = rupees(v);
+  $('priceLabel').textContent = cal ? 'MCX estimate, ₹ per 10g' : 'International gold in ₹ per 10g (not MCX)';
+  if (cal) $('calInfo').textContent = 'Matched on ' + cal.when + '. MCX_FACTOR = ' + cal.factor.toFixed(4);
+  const move = (raw / history[0].v - 1) * 100;
+  const mins = Math.round((Date.now() - history[0].t) / 60000);
+  $('move').textContent = (move > 0 ? '▲ ' : move < 0 ? '▼ ' : '') + Math.abs(move).toFixed(2) + '% in last ' + mins + ' min';
+  $('move').className = 'center ' + (move > 0 ? 'up' : move < 0 ? 'down' : '');
+  $('updated').textContent = 'Updated ' + stamp();
+  $('updated').className = 'sub center';
+  check('pct', limits.pct > 0 && Math.abs(move) >= limits.pct, 'Gold moved ' + move.toFixed(2) + '% in ' + mins + ' min');
+  if (cal) {
+    check('above', limits.above > 0 && v >= limits.above, 'Gold is above your level: about ' + rupees(v));
+    check('below', limits.below > 0 && v <= limits.below, 'Gold is below your level: about ' + rupees(v));
+  }
+}
+// rings once when a condition becomes true, re-arms when it turns false
+function check(key, on, msg) {
+  if (on && !fired[key]) alertUser(msg);
+  fired[key] = on;
+}
+
+$('calBtn').onclick = () => {
+  const m = +$('mcx').value;
+  if (!raw) return ($('calInfo').textContent = 'Wait for the gold price to load, then tap Match.');
+  const f = m / raw;
+  if (!(f > 0.8 && f < 1.5)) return ($('calInfo').textContent = 'That does not look like a per-10g MCX price. Check and retype.');
+  cal = { factor: f, when: new Date().toLocaleString('en-IN') };
+  store.set('cal', cal); fired = {}; showPrice();
+};
+for (const k of ['above', 'below', 'pct']) $(k).value = limits[k] || '';
+$('save').onclick = () => {
+  limits = { above: +$('above').value, below: +$('below').value, pct: +$('pct').value };
+  store.set('limits', limits); fired = {};
+  $('saved').textContent = cal ? 'Saved.' : 'Saved. Match to MCX first for above/below alerts.';
+  showPrice();
+};
+
+const macro = { fed: 4.25, cpi: 3.7 };
+function showMacro() { $('fedNow').textContent = macro.fed.toFixed(2) + '%'; $('cpiNow').textContent = macro.cpi.toFixed(1) + '%'; }
+async function loadRobot() {
+  const user = location.hostname.split('.')[0], repo = location.pathname.split('/')[1];
+  if (!location.hostname.endsWith('github.io')) return;
+  try {
+    const d = await getJSON(`https://raw.githubusercontent.com/${user}/${repo}/main/data.json?t=${Date.now()}`);
+    if (d.fed != null) macro.fed = d.fed;
+    if (d.cpi != null) macro.cpi = d.cpi;
+    showMacro();
+    if (d.crude != null) $('crude').textContent = '$' + d.crude.toFixed(1) + ' per barrel';
+    const failed = Object.keys(d.ok || {}).filter(k => !d.ok[k]);
+    $('robot').textContent = 'Robot last checked ' + d.checked + (failed.length ? '. Failed: ' + failed.join(', ') : '');
+  } catch { $('robot').textContent = 'Robot data not available yet.'; }
+}
+loadRobot(); setInterval(loadRobot, 5 * 60000);
+
+async function loadNews(listId, query, label) {
+  const url = 'https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=5&sort=datedesc&timespan=1d&query=' + encodeURIComponent(query);
+  try {
+    const items = (await getJSON(url)).articles || [];
+    const ul = $(listId); ul.textContent = '';
+    for (const a of items) {
+      if (!/^https?:/.test(a.url)) continue;
+      const li = document.createElement('li'), link = document.createElement('a');
+      link.href = a.url; link.target = '_blank'; link.rel = 'noopener';
+      link.textContent = a.title + ' (' + a.domain + ')';
+      li.append(link); ul.append(li);
+    }
+    if (!ul.children.length) ul.innerHTML = '<li class="sub">No new headlines</li>';
+    // one alert per check, and none on the very first load
+    const seen = store.get('seen_' + listId, null);
+    const fresh = items.filter(a => seen && !seen.includes(a.title));
+    if (fresh.length) alertUser(label + ': ' + fresh[0].title);
+    store.set('seen_' + listId, [...items.map(a => a.title), ...(seen || [])].slice(0, 100));
+    $('stNews').textContent = 'News: OK at ' + stamp();
+  } catch { $('stNews').textContent = 'News: failed at ' + stamp() + ', will retry'; }
+}
+async function loadAllNews() {
+  await loadNews('war', '(airstrike OR "military strike" OR invasion OR ceasefire) sourcelang:english', 'War news');
+  await new Promise(r => setTimeout(r, 7000)); // GDELT allows one request per 5 seconds
+  await loadNews('econ', '("Federal Reserve" OR "US inflation") sourcelang:english', 'US economy news');
+}
+
+setInterval(() => {
+  if (lastOk && Date.now() - lastOk > 5 * 60000) {
+    $('updated').textContent = 'STALE: no new price for ' + Math.round((Date.now() - lastOk) / 60000) + ' min';
+    $('updated').className = 'sub center down';
+    check('stale', true, 'Price feed stopped. Check your broker app.');
+  } else fired.stale = false;
+}, 30000);
+
+showMacro();
+loadGold(); setInterval(loadGold, 60000);
+setInterval(loadFx, 3600000);
+loadAllNews(); setInterval(loadAllNews, 10 * 60000);
+</script>
+</body>
+</html>
