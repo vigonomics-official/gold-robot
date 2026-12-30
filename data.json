@@ -1,13 +1,13 @@
 {
- "gold": 106715,
- "crude": 85.25,
+ "gold": 106282,
+ "crude": 85.08,
  "ref": {
   "gold": 106715,
   "crude": 85.25,
   "fed": null,
   "cpi": null
  },
- "checked": "30 Dec 16:39 IST",
+ "checked": "30 Dec 18:10 IST",
  "ok": {
   "gold": true,
   "crude": true,
