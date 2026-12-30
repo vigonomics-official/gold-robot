@@ -1,115 +1,223 @@
-"""Gold robot: runs on GitHub every 15 minutes, saves data.json, sends phone alerts via ntfy."""
-import json, os, urllib.parse, urllib.request
+
+"""Gold Robot - Vigonomics
+Gold monitoring, price movement alerts and ntfy notifications.
+"""
+
+import csv
+import io
+import json
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
 from datetime import datetime, timedelta, timezone
 
-DROP_STEP = 0.5  # alert at each 0.5% fall from the last morning/night report
+
+DROP_STEP = 0.5
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def get(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode()
+def get(url, retries=3):
+    """Download data with retry and HTTP 429 handling."""
+
+    headers = {"User-Agent": "Vigonomics-GoldRobot/2.0"}
+
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+
+            with urllib.request.urlopen(req, timeout=30) as response:
+                return response.read().decode("utf-8")
+
+        except urllib.error.HTTPError as e:
+
+            if e.code == 429 or e.code >= 500:
+                retry_after = e.headers.get("Retry-After", "")
+                try:
+                    delay = min(int(retry_after), 20)
+                except (ValueError, TypeError):
+                    delay = 3 * (attempt + 1)
+
+                print(f"HTTP {e.code}: retrying in {delay}s")
+                if attempt < retries - 1:
+                    time.sleep(delay)
+                    continue
+
+            raise
+
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+
+            print(f"Request failed: {e}")
+
+            if attempt < retries - 1:
+                time.sleep(3 * (attempt + 1))
+            else:
+                raise
 
 
 def first(*sources):
-    """Return the first source that works, else None."""
+    """Try backup sources when one fails."""
+
     for source in sources:
         try:
-            return source()
+            value = source()
+            if value is not None:
+                return value
         except Exception as e:
-            print("source failed:", e)
+            print("Source failed:", e)
+
+    return None
 
 
 def fred(series):
-    lines = get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + series).strip().splitlines()[1:]
-    rows = [l.split(",") for l in lines]
-    return {d: float(v) for d, v in rows if v not in (".", "")}
+    url = (
+        "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+        + urllib.parse.quote(series)
+    )
 
+    content = get(url)
+    rows = csv.reader(io.StringIO(content))
+    next(rows, None)
 
-def us_cpi():
-    s = fred("CPIAUCNS")
-    last = max(s)
-    year_ago = str(int(last[:4]) - 1) + last[4:]
-    return round((s[last] / s[year_ago] - 1) * 100, 1)
+    data = {}
 
+    for row in rows:
+        if len(row) >= 2 and row[1] not in (".", ""):
+            try:
+                data[row[0]] = float(row[1])
+            except ValueError:
+                continue
 
-def yahoo_brent():
-    d = json.loads(get("https://query1.finance.yahoo.com/v8/finance/chart/BZ=F"))
-    return d["chart"]["result"][0]["meta"]["regularMarketPrice"]
+    if not data:
+        raise ValueError(f"No FRED data for {series}")
+
+    return data
 
 
 def latest(series):
-    s = fred(series)
-    return s[max(s)]
+    data = fred(series)
+    return data[max(data)]
+
+
+def us_cpi():
+    data = fred("CPIAUCNS")
+    last = max(data)
+
+    year_ago = (
+        str(int(last[:4]) - 1) + last[4:]
+    )
+
+    if year_ago not in data:
+        raise ValueError("Previous-year CPI unavailable")
+
+    return round(
+        (data[last] / data[year_ago] - 1) * 100, 1
+    )
+
+
+def yahoo_brent():
+    data = json.loads(
+        get("https://query1.finance.yahoo.com/v8/finance/chart/BZ=F")
+    )
+
+    price = data["chart"]["result"][0]["meta"]["regularMarketPrice"]
+
+    if price is None:
+        raise ValueError("Brent price unavailable")
+
+    return float(price)
 
 
 def war_headline():
-    q = urllib.parse.quote('(airstrike OR "military strike" OR invasion OR ceasefire) sourcelang:english')
-    d = json.loads(get("https://api.gdeltproject.org/api/v2/doc/doc?mode=artlist&format=json&maxrecords=1&sort=datedesc&timespan=12h&query=" + q))
-    return d["articles"][0]["title"]
+    query = urllib.parse.quote(
+        '(airstrike OR "military strike" OR invasion OR ceasefire) sourcelang:english'
+    )
+
+    url = (
+        "https://api.gdeltproject.org/api/v2/doc/doc"
+        "?mode=artlist&format=json&maxrecords=1"
+        "&sort=datedesc&timespan=12h&query=" + query
+    )
+
+    data = json.loads(get(url))
+
+    articles = data.get("articles", [])
+
+    if not articles:
+        raise ValueError("No recent war headlines")
+
+    return articles[0]["title"]
 
 
 def fetch():
-    usd = first(lambda: float(json.loads(get("https://xaus.com/api/v1/spot"))["spot_usd_oz"]),
-                lambda: float(json.loads(get("https://api.gold-api.com/price/XAU"))["price"]))
-    inr = first(lambda: float(json.loads(get("https://open.er-api.com/v6/latest/USD"))["rates"]["INR"]))
+
+    usd = first(
+        lambda: float(
+            json.loads(
+                get("https://xaus.com/api/v1/spot")
+            )["spot_usd_oz"]
+        ),
+        lambda: float(
+            json.loads(
+                get("https://api.gold-api.com/price/XAU")
+            )["price"]
+        )
+    )
+
+    inr = first(
+        lambda: float(
+            json.loads(
+                get("https://open.er-api.com/v6/latest/USD")
+            )["rates"]["INR"]
+        )
+    )
+
+    gold = (
+        round(usd * inr / 31.1035 * 10)
+        if usd is not None and inr is not None
+        else None
+    )
+
     return {
-        "gold": round(usd * inr / 31.1035 * 10) if usd and inr else None,  # rupees per 10g, no duty
-        "crude": first(yahoo_brent, lambda: latest("DCOILBRENTEU")),
-        "fed": first(lambda: latest("DFEDTARU")),
+        "gold": gold,
+        "crude": first(
+            yahoo_brent,
+            lambda: latest("DCOILBRENTEU")
+        ),
+        "fed": first(
+            lambda: latest("DFEDTARU")
+        ),
         "cpi": first(us_cpi),
         "war": first(war_headline),
     }
 
 
-def reasons(new, old):
-    """Plain-language causes, from what changed since the last report."""
-    out = []
-
-    def moved(key, limit):
-        if new.get(key) is None or old.get(key) is None:
-            return 0
-        diff = new[key] - old[key]
-        return 0 if abs(diff) < limit else (1 if diff > 0 else -1)
-
-    if moved("crude", 1) > 0:
-        out.append("Crude up: more inflation, so rate-hike fear (gold down)")
-    if moved("crude", 1) < 0:
-        out.append("Crude down: less inflation pressure (helps gold)")
-    if moved("fed", 0.1) > 0:
-        out.append("Fed raised rates: interest beats gold (gold down)")
-    if moved("fed", 0.1) < 0:
-        out.append("Fed cut rates: holding gold costs less (gold up)")
-    if moved("cpi", 0.1) > 0:
-        out.append("US inflation up: helps gold only if the Fed does not hike")
-    if moved("cpi", 0.1) < 0:
-        out.append("US inflation down: fewer hikes needed (helps gold)")
-    return out or ["No big change in crude, Fed rate or inflation. Cause not clear from these."]
-
-
-
 def decide(state, new, now, factor):
-    """Send alerts only for significant gold price movements."""
+    """Generate gold price movement alerts."""
+
     alerts = []
 
     gold = new.get("gold")
 
     if gold is None:
+        print("Gold unavailable. Skipping price alert.")
         return alerts
 
     ref = state.get("ref") or {}
     ref_gold = ref.get("gold")
 
-    # Establish the first reference price.
+    # First successful run establishes reference.
     if ref_gold is None:
         state["ref"] = {"gold": gold}
+        print("Initial gold reference established.")
         return alerts
 
-    # Calculate percentage movement.
     change = (gold / ref_gold - 1) * 100
 
-    # Alert only when gold moves 0.5% or more.
     if abs(change) >= DROP_STEP:
+
         direction = "UP" if change > 0 else "DOWN"
 
         message = (
@@ -118,70 +226,107 @@ def decide(state, new, now, factor):
             f"International gold: Rs {gold:,.0f} per 10g"
         )
 
-        if factor:
-            mcx_price = round(gold * factor)
+        if factor > 0:
+            mcx = round(gold * factor)
+
             message += (
-                f"\nEstimated MCX price: Rs {mcx_price:,} per 10g"
+                f"\nEstimated MCX price: Rs {mcx:,} per 10g"
             )
 
-        message += "\nGold Robot - Vigonomics"
+        message += (
+            "\nReference: Rs "
+            f"{ref_gold:,.0f} per 10g"
+            "\nGold Robot - Vigonomics"
+        )
 
         alerts.append(message)
 
-        # Reset reference after sending an alert.
+        # New reference after significant movement.
         state["ref"] = {"gold": gold}
 
-    return alerts
+        print(f"Gold movement detected: {change:.2f}%")
 
-    ref = state.get("ref")
-    change = (gold / ref["gold"] - 1) * 100 if ref else 0
-    price = f"about Rs {round(gold * factor):,}" if factor else "international price"
-
-    slot = "night" if now.hour >= 22 else "morning" if 9 <= now.hour < 12 else None
-    key = f"{now.date()} {slot}"
-    if slot and state.get("slot") != key:
-        word = "DOWN" if change < 0 else "UP"
-        lines = [f"{slot.title()} report: gold {word} {abs(change):.2f}% ({price})"]
-        if ref:
-            lines += reasons(state, ref)
-        if state.get("war"):
-            lines.append("War news: " + state["war"])
-        alerts.append("\n".join(lines))
-        state["slot"] = key
-        state["ref"] = {k: state.get(k) for k in ("gold", "crude", "fed", "cpi")}
-        state["step"] = 0
-    elif ref:
-        step = int(-change / DROP_STEP)
-        if step > state.get("step", 0):
-            alerts.append("\n".join([f"Gold FALLING: {change:.2f}% ({price})"] + reasons(state, ref)))
-            state["step"] = step
     else:
-        state["ref"] = {k: state.get(k) for k in ("gold", "crude", "fed", "cpi")}
+        print(f"Gold movement: {change:.2f}% - No alert.")
+
     return alerts
 
 
-def send(text):
-    urllib.request.urlopen(urllib.request.Request(
-        "https://ntfy.sh/" + os.environ["NTFY_TOPIC"], data=text.encode(),
-        headers={"Title": "Gold alert", "Priority": "high"}), timeout=30)
+def send(message):
+
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+
+    if not topic:
+        raise ValueError("NTFY_TOPIC secret is missing")
+
+    url = "https://ntfy.sh/" + urllib.parse.quote(
+        topic, safe=""
+    )
+
+    request = urllib.request.Request(
+        url,
+        data=message.encode("utf-8"),
+        headers={
+            "Title": "Gold Robot - Vigonomics",
+            "Priority": "high",
+            "Content-Type": "text/plain; charset=utf-8"
+        },
+        method="POST"
+    )
+
+    with urllib.request.urlopen(request, timeout=30) as response:
+        print("Notification sent:", response.status)
 
 
 def main():
+
     try:
-        with open("data.json") as f:
-            state = json.load(f)
+        with open("data.json", "r") as file:
+            state = json.load(file)
+
     except FileNotFoundError:
         state = {}
-        send("Gold robot is connected. Alerts will arrive here.")
-    now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+
+    now = datetime.now(IST)
+
+    print("Gold Robot started:", now.isoformat())
+
     new = fetch()
-    for text in decide(state, new, now, float(os.environ.get("MCX_FACTOR") or 0)):
-        send(text)
-    state["checked"] = now.strftime("%d %b %H:%M IST")
-    state["ok"] = {k: v is not None for k, v in new.items()}
-    with open("data.json", "w") as f:
-        json.dump(state, f, indent=1)
-    print(state)
+
+    # Update only values received successfully.
+    for key, value in new.items():
+        if value is not None:
+            state[key] = value
+
+    # Check current data availability.
+    state["ok"] = {
+        key: value is not None
+        for key, value in new.items()
+    }
+
+    factor = float(
+        os.environ.get("MCX_FACTOR") or 0
+    )
+
+    alerts = decide(state, new, now, factor)
+
+    for message in alerts:
+        send(message)
+
+    state["checked"] = now.strftime(
+        "%d %b %H:%M IST"
+    )
+
+    # Save safely.
+    temp_file = "data.json.tmp"
+
+    with open(temp_file, "w") as file:
+        json.dump(state, file, indent=2)
+
+    os.replace(temp_file, "data.json")
+
+    print("Gold Robot completed successfully.")
+    print(json.dumps(state, indent=2))
 
 
 if __name__ == "__main__":
