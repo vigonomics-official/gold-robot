@@ -299,14 +299,41 @@ def main():
             state[key] = value
 
     # Check current data availability.
+    
     state["ok"] = {
         key: value is not None
         for key, value in new.items()
     }
 
+    # Save successful gold observations for the dashboard chart.
+    history = state.get("history", [])
+    if not isinstance(history, list):
+        history = []
+
+    if new.get("gold") is not None:
+        observed_at = now.isoformat(timespec="seconds")
+        history.append({
+            "time": observed_at,
+            "gold": int(new["gold"])
+        })
+        state["gold_updated"] = observed_at
+
+    # Keep the latest 288 observations (approximately 3 days).
+    state["history"] = history[-288:]
+
     factor = float(
         os.environ.get("MCX_FACTOR") or 0
     )
+
+    state["mcx_factor"] = factor if factor > 0 else None
+
+    last_gold = state.get("gold")
+    state["mcx_estimate"] = (
+        round(last_gold * factor)
+        if last_gold is not None and factor > 0
+        else None
+    )
+
 
     alerts = decide(state, new, now, factor)
 
